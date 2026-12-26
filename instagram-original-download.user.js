@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Instagram Original-Download
 // @namespace    ig-download
-// @version      1.2.0
+// @version      1.3.0
 // @description  Download-Knopf neben "Speichern" in geöffneten Beiträgen: aktuelles Bild oder alle Bilder eines Karussells in der größten verfügbaren Auflösung. Dazu Download für Kacheln im Profil-/Explore-Raster und für Stories. Läuft am Computer, mit Firefox auf Android und mit Safari auf iPad/iPhone.
 // @match        https://www.instagram.com/*
 // @run-at       document-idle
@@ -20,7 +20,7 @@
 
 /*
  * Bedienung:
- *  - Geöffneter Beitrag (Popup oder Beitragsseite): ⬇-Knopf links neben "Speichern".
+ *  - Jeder Beitrag (Feed, Popup, Beitragsseite): ⬇-Knopf links neben "Speichern" (Lesezeichen).
  *      Einzelbild/-video  -> lädt sofort.
  *      Karussell          -> Menü: "Dieses Bild", "Alle", oder einzeln per Nummer.
  *  - Alt+D        lädt das gerade sichtbare Bild des geöffneten Beitrags
@@ -580,10 +580,10 @@
   }
 
   // mode: 'ask' (Menü bei Karussell), 'current', 'all'
-  async function openPostAction(btn, scope, mode) {
+  async function openPostAction(btn, scope, mode, target) {
     if (btn && btn.dataset.busy) return;
-    const t = targetFromPath(location.pathname);
-    if (!t) return toast('Kein Beitrag erkannt');
+    const t = target || targetFromPath(location.pathname);
+    if (!t) return toast('Beitrag nicht erkannt');
     if (btn) btn.dataset.busy = '1';
     let entries;
     try {
@@ -607,53 +607,78 @@
     showMenu(btn || floatBtn, entries, idx);
   }
 
-  function findSaveButton(scope) {
-    const svgs = [...scope.querySelectorAll('svg[aria-label]')];
-    const like = svgs.find(s => LIKE_RE.test(s.getAttribute('aria-label').trim()));
-    let row = null;
+  // ---------- ⬇ neben "Speichern" – im Feed, im Popup und auf der Beitragsseite ----------
+  // Gesucht wird das Lesezeichen ("Speichern"), das in der Nähe ein Herz hat. So klappt es
+  // in jeder Aktionsleiste, egal ob sie 2 Symbole hat (Handy-Feed) oder 4 (Computer).
+  const labelOf = s => (s.getAttribute('aria-label') || '').trim();
+  const isSave = s => SAVE_RE.test(labelOf(s));
+  const isLike = s => LIKE_RE.test(labelOf(s));
 
-    if (like) {
-      // Aktionsleiste = kleinster Vorfahre des Herzens mit mindestens 4 Symbolen
-      for (let p = like.parentElement, d = 0; p && p !== scope && d < 10; p = p.parentElement, d++) {
-        if (p.querySelectorAll('svg').length >= 4) { row = p; break; }
+  function actionSaves() {
+    const out = [];
+    for (const svg of document.querySelectorAll('svg[aria-label]')) {
+      if (!isSave(svg)) continue;
+      for (let p = svg.parentElement, d = 0; p && p !== document.body && d < 8; p = p.parentElement, d++) {
+        if ([...p.querySelectorAll('svg[aria-label]')].some(isLike)) { out.push(svg); break; }
       }
     }
-    if (!row) row = [...scope.querySelectorAll('section')].find(s => s.querySelectorAll('svg').length >= 3);
-    if (!row) return null;
-
-    const inRow = [...row.querySelectorAll('svg')];
-    const save = inRow.find(s => SAVE_RE.test((s.getAttribute('aria-label') || '').trim())) || inRow[inRow.length - 1];
-    return save ? (save.closest('[role="button"], button') || save.parentElement) : null;
+    return out;
   }
 
-  function placeInline() {
+  // Kleinster Bereich um die Aktionsleiste, der genau einen Beitrag enthält
+  function postContainer(el) {
+    let last = el;
+    for (let p = el.parentElement, d = 0; p && p !== document.body && d < 25; p = p.parentElement, d++) {
+      if ([...p.querySelectorAll('svg[aria-label]')].filter(isSave).length > 1) break; // schon mehrere Beiträge
+      last = p;
+      if (p.matches('article, [role="dialog"]')) return p;
+      if (p.querySelector('a[href] time')) return p;
+    }
+    return last;
+  }
+
+  // Erst beim Klick lesen, weil Instagram Elemente beim Scrollen wiederverwendet
+  function targetOfContainer(c) {
+    let m;
+    const time = c.querySelector('a[href] time');
+    const tl = time && time.closest('a');
+    if (tl && (m = tl.getAttribute('href').match(RE_POST))) return { kind: 'post', code: m[1] };
+    for (const a of c.querySelectorAll('a[href]')) {
+      if (a.querySelector('img')) continue; // Kacheln "Mehr Beiträge" überspringen
+      if ((m = a.getAttribute('href').match(RE_POST))) return { kind: 'post', code: m[1] };
+    }
     const t = targetFromPath(location.pathname);
-    // nur einzelne Beiträge/Reels; im scrollenden Reels-Feed (/reels/) bleibt der runde Knopf
-    if (!t || t.kind !== 'post' || !/\/(p|reel|tv)\//.test(location.pathname)) return false;
-    const scope = postScope();
-    if (!scope) return false;
-    if (scope.querySelector('.igd-inline')) return true;
+    return t && t.kind === 'post' ? t : null;
+  }
 
-    const save = findSaveButton(scope);
-    if (!save || !save.parentElement) return false;
+  function placeInlineButtons() {
+    for (const svg of actionSaves()) {
+      const save = svg.closest('[role="button"], button') || svg.parentElement;
+      const parent = save && save.parentElement;
+      if (!parent || parent.querySelector(':scope > .igd-inline')) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'igd-inline';
+      b.title = 'Herunterladen (Alt+D: dieses Bild, Alt+Shift+D: alle)';
+      b.setAttribute('aria-label', 'Herunterladen');
+      b.innerHTML = DL_ICON;
+      if (!/flex/.test(getComputedStyle(parent).display)) parent.classList.add('igd-wrap');
+      parent.insertBefore(b, save);
+    }
+  }
 
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'igd-inline';
-    b.title = 'Herunterladen (Alt+D: dieses Bild, Alt+Shift+D: alle)';
-    b.setAttribute('aria-label', 'Herunterladen');
-    b.innerHTML = DL_ICON;
-    b.addEventListener('click', e => {
+  // Klicks auf ⬇ ganz früh abfangen, damit Instagram (z. B. Doppeltipp = Like) nicht dazwischenfunkt
+  for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick']) {
+    window.addEventListener(ev, e => {
+      const b = e.target && e.target.closest && e.target.closest('.igd-inline');
+      if (!b) return;
+      e.stopImmediatePropagation();
+      if (ev !== 'click') return;
       e.preventDefault();
-      e.stopPropagation();
       if (menuEl) return closeMenu();
-      openPostAction(b, postScope() || scope, 'ask');
-    });
-
-    const parent = save.parentElement;
-    if (!/flex/.test(getComputedStyle(parent).display)) parent.classList.add('igd-wrap');
-    parent.insertBefore(b, save);
-    return true;
+      const c = postContainer(b);
+      openPostAction(b, c, 'ask', targetOfContainer(c));
+    }, true);
   }
 
   // ---------- Kacheln & Stories ----------
@@ -741,7 +766,9 @@
     e.preventDefault();
     if (t.kind === 'post') {
       const scope = postScope() || document.body;
-      openPostAction(scope.querySelector('.igd-inline'), scope, e.shiftKey ? 'all' : 'current');
+      const b = scope.querySelector('.igd-inline');
+      const c = b ? postContainer(b) : scope;
+      openPostAction(b, c, e.shiftKey ? 'all' : 'current', b ? targetOfContainer(c) : t);
     } else if (floatBtn) {
       floatBtn.click();
     }
@@ -754,8 +781,9 @@
     scheduled = false;
     const path = location.pathname + location.search;
     if (path !== lastPath) { lastPath = path; closeMenu(); }
-    const placed = placeInline();
-    updateFloat(placed);
+    placeInlineButtons();
+    const scope = postScope();
+    updateFloat(!!(scope && scope.querySelector('.igd-inline')));
     scanTiles();
   }
   function schedule() {

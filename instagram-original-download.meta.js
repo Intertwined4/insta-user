@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Instagram Original-Download
 // @namespace    ig-download
-// @version      1.2.0
+// @version      1.3.0
 // @description  Download-Knopf neben "Speichern" in geöffneten Beiträgen: aktuelles Bild oder alle Bilder eines Karussells in der größten verfügbaren Auflösung. Dazu Download für Kacheln im Profil-/Explore-Raster und für Stories. Läuft am Computer, mit Firefox auf Android und mit Safari auf iPad/iPhone.
 // @match        https://www.instagram.com/*
 // @run-at       document-idle

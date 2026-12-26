@@ -35,7 +35,7 @@ Updates: Die Scripts enthalten Update-Adressen, Tampermonkey und Violentmonkey h
 - Neue Beiträge werden automatisch nachgeladen, wenn du ans Ende kommst.
 
 ### Original-Download
-- Geöffneter Beitrag: **⬇** links neben „Speichern“. Bei Karussells: „Dieses Bild“, „Alle“ oder einzeln per Nummer.
+- Jeder Beitrag – im Feed, im Popup und auf der Beitragsseite: **⬇** links neben „Speichern“ (Lesezeichen). Bei Karussells: „Dieses Bild“, „Alle“ oder einzeln per Nummer.
 - Profil-/Explore-Raster: **⬇** oben rechts auf jeder Kachel (Computer: beim Überfahren, Touch: immer sichtbar).
 - Stories: runder **⬇** unten rechts.
 - **iPad/iPhone:** Nach dem Laden erscheint unten ein blauer Knopf **„tippen zum Sichern“**. Er öffnet das Teilen-Menü mit **Bild sichern / Video sichern** (landet in Fotos) oder **In Dateien sichern**.
